@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+pymongo
+motor
+bcrypt
+python-jose[cryptography]
+httpx
+email-validator
+paho-mqtt
