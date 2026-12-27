@@ -487,14 +487,14 @@ async def login_user(user_data: UserLogin):
     access_token = create_access_token(data={"sub": user["email"]}, expires_delta=timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
     return {"status": "success", "access_token": access_token, "token_type": "bearer", "userData": {"_id": str(user.get("_id", "")), "name": user.get("email").split("@")[0], "email": user["email"]}}
 
-@app.post("/register")
-@app.post("/api/register")
-async def register_user(user_data: UserCreate):
-    if await users_collection.find_one({"email": user_data.email}):
-        raise HTTPException(status_code=400, detail="Correo registrado")
-    hashed = bcrypt.hashpw(user_data.password.encode('utf-8'), bcrypt.gensalt())
-    await users_collection.insert_one({"email": user_data.email, "password": hashed.decode('utf-8')})
-    return {"status": "success"}
+# @app.post("/register")
+# @app.post("/api/register")
+# async def register_user(user_data: UserCreate):
+#     if await users_collection.find_one({"email": user_data.email}):
+#         raise HTTPException(status_code=400, detail="Correo registrado")
+#     hashed = bcrypt.hashpw(user_data.password.encode('utf-8'), bcrypt.gensalt())
+#     await users_collection.insert_one({"email": user_data.email, "password": hashed.decode('utf-8')})
+#     return {"status": "success"}
 
 @app.get("/device")
 @app.get("/api/device")
