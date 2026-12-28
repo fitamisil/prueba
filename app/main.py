@@ -837,13 +837,18 @@ async def alarm_webhook(request: Request, token: Optional[str] = Header(None)):
         }
     }
 
+import importlib.util
+from pathlib import Path
+
 app.state.database = database
 app.state.get_user_email_from_token = get_user_email_from_token
 
-from .api.routes.telemetry_gps import router as telemetry_gps_router
+_telemetry_gps_path = Path(__file__).resolve().parent / "api" / "routes" / "telemetry_gps.py"
+_spec = importlib.util.spec_from_file_location("telemetry_gps_route", _telemetry_gps_path)
+_module = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_module)
 
-
-app.include_router(telemetry_gps_router)
+app.include_router(_module.router)
 
 
 # ---------------------------------------------------
