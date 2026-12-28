@@ -840,7 +840,8 @@ async def alarm_webhook(request: Request, token: Optional[str] = Header(None)):
 app.state.database = database
 app.state.get_user_email_from_token = get_user_email_from_token
 
-from app.api.routes.telemetry_gps import router as telemetry_gps_router
+from .api.routes.telemetry_gps import router as telemetry_gps_router
+
 
 app.include_router(telemetry_gps_router)
 
