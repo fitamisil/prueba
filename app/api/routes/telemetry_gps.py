@@ -196,6 +196,7 @@ async def ingest_gps(
     user_id = device["userId"]
     variable_gps = device.get("gpsVariable") or "gps"
     topic = f"{user_id}/{payload.dId}/{variable_gps}/sdata"
+    ts = payload.ts or int(time.time() * 1000)
 
     mqtt_payload = {
         "gps": {
@@ -203,8 +204,33 @@ async def ingest_gps(
             "lng": payload.lng,
             "heading": payload.heading,
         },
-        "ts": payload.ts or int(time.time() * 1000),
+        "ts": ts,
     }
 
-    await mqtt_publish(topic, mqtt_payload, 1)
-    return {"status": "ok", "dId": payload.dId, "topic": topic}
+    await db.devices.update_one(
+        {"_id": device["_id"]},
+        {
+            "$set": {
+                "lastGps": {
+                    "lat": payload.lat,
+                    "lng": payload.lng,
+                    "heading": payload.heading,
+                    "ts": ts,
+                    "topic": topic,
+                }
+            }
+        },
+    )
+
+    try:
+        await mqtt_publish(topic, mqtt_payload, 1)
+        mqtt_status = "published"
+    except Exception as exc:
+        mqtt_status = f"queued_offline: {type(exc).__name__}"
+
+    return {
+        "status": "ok",
+        "dId": payload.dId,
+        "topic": topic,
+        "mqtt": mqtt_status,
+    }
