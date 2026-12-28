@@ -7,7 +7,7 @@ import time
 from typing import Any, Awaitable, Callable
 
 import httpx
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/api", tags=["telemetry-gps"])
@@ -108,16 +108,21 @@ async def publish_emqx_http(
         pub_res.raise_for_status()
 
 
-def get_db():
-    import main
+def get_db(request: Request):
+    db = getattr(request.app.state, "database", None)
+    if db is None:
+        raise HTTPException(status_code=500, detail="Base de datos no inicializada")
+    return db
 
-    return main.database
 
-
-def get_current_user_id(token: str | None = Header(default=None, alias="token")) -> str:
-    import main
-
-    return main.get_user_email_from_token(token)
+def get_current_user_id(
+    request: Request,
+    token: str | None = Header(default=None, alias="token"),
+) -> str:
+    resolver = getattr(request.app.state, "get_user_email_from_token", None)
+    if resolver is None:
+        raise HTTPException(status_code=500, detail="Auth no inicializada")
+    return resolver(token)
 
 
 def get_mqtt_publisher() -> Callable[[str, dict[str, Any], int], Awaitable[None]]:

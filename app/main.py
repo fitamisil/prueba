@@ -837,24 +837,14 @@ async def alarm_webhook(request: Request, token: Optional[str] = Header(None)):
         }
     }
 
+app.state.database = database
+app.state.get_user_email_from_token = get_user_email_from_token
 
-# Import relativo a tu árbol real
 from app.api.routes.telemetry_gps import router as telemetry_gps_router
 
-app = FastAPI()
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],  # o el dominio exacto de tu Nuxt / túnel
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],  # asegura Authorization y X-Device-Token
-)
-
-# ... tus routers existentes ...
-
-# Gancho para que FastAPI reciba POST /api/telemetry/gps y /api/device/bind-phone
 app.include_router(telemetry_gps_router)
+
+
 # ---------------------------------------------------
 
 
