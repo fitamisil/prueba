@@ -16,6 +16,8 @@ import asyncio
 import httpx
 import json
 
+
+
 app = FastAPI(title="IoT GL API", version="1.0.0")
 
 SECRET_KEY = "clave-secreta-super-segura-iot-gl"
@@ -835,6 +837,24 @@ async def alarm_webhook(request: Request, token: Optional[str] = Header(None)):
         }
     }
 
+
+# Import relativo a tu árbol real
+from app.api.routes.telemetry_gps import router as telemetry_gps_router
+
+app = FastAPI()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # o el dominio exacto de tu Nuxt / túnel
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],  # asegura Authorization y X-Device-Token
+)
+
+# ... tus routers existentes ...
+
+# Gancho para que FastAPI reciba POST /api/telemetry/gps y /api/device/bind-phone
+app.include_router(telemetry_gps_router)
 # ---------------------------------------------------
 
 
