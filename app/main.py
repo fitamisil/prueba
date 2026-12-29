@@ -839,6 +839,7 @@ async def alarm_webhook(request: Request, token: Optional[str] = Header(None)):
 
 import importlib.util
 from pathlib import Path
+from fastapi.responses import JSONResponse
 
 app.state.database = database
 app.state.get_user_email_from_token = get_user_email_from_token
@@ -848,7 +849,40 @@ _spec = importlib.util.spec_from_file_location("telemetry_gps_route", _telemetry
 _module = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_module)
 
+
+@app.middleware("http")
+async def block_telemetry_gps_without_jwt(request: Request, call_next):
+    if request.method != "OPTIONS" and request.url.path == "/api/telemetry/gps":
+        raw_token = request.headers.get("token") or request.headers.get("authorization")
+        if not raw_token:
+            return JSONResponse(status_code=401, content={"detail": "No autorizado"})
+
+        normalized = raw_token.strip()
+        if normalized.lower().startswith("bearer "):
+            normalized = normalized[7:].strip()
+
+        try:
+            get_user_email_from_token(normalized)
+        except HTTPException as exc:
+            return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+    return await call_next(request)
+
+
 app.include_router(_module.router)
+
+# import importlib.util
+# from pathlib import Path
+
+# app.state.database = database
+# app.state.get_user_email_from_token = get_user_email_from_token
+
+# _telemetry_gps_path = Path(__file__).resolve().parent / "api" / "routes" / "telemetry_gps.py"
+# _spec = importlib.util.spec_from_file_location("telemetry_gps_route", _telemetry_gps_path)
+# _module = importlib.util.module_from_spec(_spec)
+# _spec.loader.exec_module(_module)
+
+# app.include_router(_module.router)
 
 
 # ---------------------------------------------------
