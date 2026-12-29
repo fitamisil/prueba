@@ -1,4 +1,3 @@
-
 import hashlib
 import hmac
 import json
@@ -230,12 +229,11 @@ async def ingest_gps(
     ts = payload.ts or int(time.time() * 1000)
 
     mqtt_payload = {
-        "gps": {
-            "lat": payload.lat,
-            "lng": payload.lng,
-            "heading": payload.heading,
-        },
+        "lat": payload.lat,
+        "lng": payload.lng,
+        "heading": payload.heading,
         "ts": ts,
+        "dId": payload.dId,
     }
 
     print(f"📤 [GPS-MQTT] topic={topic} payload={json.dumps(mqtt_payload)}", flush=True)
@@ -268,7 +266,6 @@ async def ingest_gps(
         "topic": topic,
         "mqtt": mqtt_status,
     }
-
 
 
 
