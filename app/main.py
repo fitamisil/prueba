@@ -871,6 +871,69 @@ async def block_telemetry_gps_without_jwt(request: Request, call_next):
 
 app.include_router(_module.router)
 
+import asyncio
+import importlib.util
+import os
+import time
+from collections import deque
+from pathlib import Path
+
+from fastapi.responses import JSONResponse
+
+app.state.database = database
+app.state.get_user_email_from_token = get_user_email_from_token
+
+# Estado liviano en RAM para el autodiagnóstico (best-effort, sin locks pesados)
+app.state.diag_meta = {
+    "instance_id": os.getenv("INSTANCE_ID", "srv-01"),
+    "app_version": os.getenv("APP_VERSION", "1.0.0"),
+    "in_flight": 0,
+    "latencies_ms": deque(maxlen=256),
+    "diag_task": None,
+}
+
+
+@app.middleware("http")
+async def track_qos_metrics(request: Request, call_next):
+    # No contamines el p95 con el propio polling de Nuxt
+    if request.url.path.startswith("/api/diag/"):
+        return await call_next(request)
+
+    meta = request.app.state.diag_meta
+    meta["in_flight"] += 1
+    t0 = time.perf_counter()
+    try:
+        return await call_next(request)
+    finally:
+        meta["in_flight"] = max(0, meta["in_flight"] - 1)
+        meta["latencies_ms"].append((time.perf_counter() - t0) * 1000.0)
+
+
+_diag_path = Path(__file__).resolve().parent / "api" / "routes" / "diag_selfcheck.py"
+_diag_spec = importlib.util.spec_from_file_location("diag_selfcheck_route", _diag_path)
+_diag_module = importlib.util.module_from_spec(_diag_spec)
+_diag_spec.loader.exec_module(_diag_module)
+
+app.include_router(_diag_module.router)
+
+
+@app.on_event("startup")
+async def start_diag_loop():
+    meta = app.state.diag_meta
+    if meta["diag_task"] is None:
+        meta["diag_task"] = asyncio.create_task(
+            _diag_module.diag_snapshot_loop(app, interval_sec=5.0)
+        )
+
+
+@app.on_event("shutdown")
+async def stop_diag_loop():
+    task = app.state.diag_meta.get("diag_task")
+    if task:
+        task.cancel()
+
+
+
 # import importlib.util
 # from pathlib import Path
 
