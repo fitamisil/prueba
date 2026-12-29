@@ -890,6 +890,11 @@ app.state.diag_meta = {
     "in_flight": 0,
     "latencies_ms": deque(maxlen=256),
     "diag_task": None,
+    # Umbrales y control anti-spam para el filtro de guardado
+    "diag_heartbeat_sec": float(os.getenv("DIAG_HEARTBEAT_SEC", "900")),     # 15 min
+    "diag_alert_cooldown_sec": float(os.getenv("DIAG_ALERT_COOLDOWN_SEC", "120")),
+    "diag_warn_p95_ms": float(os.getenv("DIAG_WARN_P95_MS", "500")),
+    "diag_warn_ping_ms": float(os.getenv("DIAG_WARN_PING_MS", "250")),
 }
 
 
@@ -921,16 +926,23 @@ app.include_router(_diag_module.router)
 async def start_diag_loop():
     meta = app.state.diag_meta
     if meta["diag_task"] is None:
+        interval = float(os.getenv("DIAG_INTERVAL_SEC", "15.0"))
         meta["diag_task"] = asyncio.create_task(
-            _diag_module.diag_snapshot_loop(app, interval_sec=5.0)
+            _diag_module.diag_snapshot_loop(app, interval_sec=interval)
         )
 
 
 @app.on_event("shutdown")
 async def stop_diag_loop():
-    task = app.state.diag_meta.get("diag_task")
+    meta = getattr(app.state, "diag_meta", {})
+    task = meta.get("diag_task")
     if task:
         task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        meta["diag_task"] = None
 
 
 
