@@ -871,27 +871,28 @@ async def block_telemetry_gps_without_jwt(request: Request, call_next):
 
 app.include_router(_module.router)
 
+
 import asyncio
 import importlib.util
+import inspect
 import os
 import time
 from collections import deque
 from pathlib import Path
 
+from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
 app.state.database = database
 app.state.get_user_email_from_token = get_user_email_from_token
 
-# Estado liviano en RAM para el autodiagnóstico (best-effort, sin locks pesados)
 app.state.diag_meta = {
     "instance_id": os.getenv("INSTANCE_ID", "srv-01"),
     "app_version": os.getenv("APP_VERSION", "1.0.0"),
     "in_flight": 0,
     "latencies_ms": deque(maxlen=256),
     "diag_task": None,
-    # Umbrales y control anti-spam para el filtro de guardado
-    "diag_heartbeat_sec": float(os.getenv("DIAG_HEARTBEAT_SEC", "900")),     # 15 min
+    "diag_heartbeat_sec": float(os.getenv("DIAG_HEARTBEAT_SEC", "900")),
     "diag_alert_cooldown_sec": float(os.getenv("DIAG_ALERT_COOLDOWN_SEC", "120")),
     "diag_warn_p95_ms": float(os.getenv("DIAG_WARN_P95_MS", "500")),
     "diag_warn_ping_ms": float(os.getenv("DIAG_WARN_PING_MS", "250")),
@@ -900,7 +901,6 @@ app.state.diag_meta = {
 
 @app.middleware("http")
 async def track_qos_metrics(request: Request, call_next):
-    # No contamines el p95 con el propio polling de Nuxt
     if request.url.path.startswith("/api/diag/"):
         return await call_next(request)
 
@@ -922,28 +922,86 @@ _diag_spec.loader.exec_module(_diag_module)
 app.include_router(_diag_module.router)
 
 
+def _is_loop_running(app_instance) -> bool:
+    task = app_instance.state.diag_meta.get("diag_task")
+    return task is not None and not task.done()
+
+
+async def start_diag_loop_manual(app_instance, interval_sec: float | None = None) -> bool:
+    meta = app_instance.state.diag_meta
+    if _is_loop_running(app_instance):
+        return False
+
+    interval = interval_sec if interval_sec is not None else float(os.getenv("DIAG_INTERVAL_SEC", "15.0"))
+    meta["diag_task"] = asyncio.create_task(
+        _diag_module.diag_snapshot_loop(app_instance, interval_sec=interval)
+    )
+    return True
+
+
+async def stop_diag_loop_manual(app_instance) -> bool:
+    meta = getattr(app_instance.state, "diag_meta", {})
+    task = meta.get("diag_task")
+    if task is None or task.done():
+        meta["diag_task"] = None
+        return False
+
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    meta["diag_task"] = None
+    return True
+
+
+async def _verify_diag_bearer(request: Request) -> None:
+    auth = request.headers.get("authorization", "")
+    if not auth.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="No autorizado")
+
+    token = auth.split(" ", 1)[1].strip()
+    if not token:
+        raise HTTPException(status_code=401, detail="Token vacío")
+
+    get_email = getattr(request.app.state, "get_user_email_from_token", None)
+    if callable(get_email):
+        user = get_email(token)
+        if inspect.isawaitable(user):
+            user = await user
+        if not user:
+            raise HTTPException(status_code=401, detail="Token inválido")
+
+
+@app.get("/api/diag/loop/status")
+async def api_diag_loop_status(request: Request):
+    await _verify_diag_bearer(request)
+    return JSONResponse({"running": _is_loop_running(request.app)})
+
+
+@app.post("/api/diag/loop/start")
+async def api_start_diag_loop(request: Request):
+    await _verify_diag_bearer(request)
+    started_now = await start_diag_loop_manual(request.app)
+    return JSONResponse({"running": True, "started_now": started_now})
+
+
+@app.post("/api/diag/loop/stop")
+async def api_stop_diag_loop(request: Request):
+    await _verify_diag_bearer(request)
+    stopped_now = await stop_diag_loop_manual(request.app)
+    return JSONResponse({"running": False, "stopped_now": stopped_now})
+
+
 @app.on_event("startup")
 async def start_diag_loop():
-    meta = app.state.diag_meta
-    if meta["diag_task"] is None:
-        interval = float(os.getenv("DIAG_INTERVAL_SEC", "15.0"))
-        meta["diag_task"] = asyncio.create_task(
-            _diag_module.diag_snapshot_loop(app, interval_sec=interval)
-        )
+    # Siempre arranca apagado para no llenar Mongo al levantar.
+    app.state.diag_meta["diag_task"] = None
 
 
 @app.on_event("shutdown")
 async def stop_diag_loop():
-    meta = getattr(app.state, "diag_meta", {})
-    task = meta.get("diag_task")
-    if task:
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
-        meta["diag_task"] = None
-
+    await stop_diag_loop_manual(app)
 
 
 # import importlib.util
